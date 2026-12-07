@@ -1,97 +1,87 @@
-def split_str(str):
-    """ 
-    Splits strings
-    Taken from: https://stackoverflow.com/a/57109577
-    
-    Parameters
-    ----------
-    str
-        String to separate (duh!)
-        
-    Returns
-    -------
-    res_arr: list
-        List of new strings
+"""Small utilities shared by the archive clients."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from astropy.coordinates import Angle, SkyCoord
+from astropy import units as u
+
+
+def split_str(value: str) -> list[str]:
+    """Split a string around backslashes and control characters.
+
+    This retains the behavior of the historical helper while avoiding the old
+    shadowing of Python's :class:`str` type.
     """
-    ref_dict = {'\x07':'a', '\x08':'b', '\x0C':'f', '\n':'n', '\r':'r', 
-                '\t':'t', '\x0b':'v'}
-    res_arr = []
-    temp = ''
-    for i in str :
-        if not i == '\\':
-            if i in ref_dict:
-                if not temp == "":
-                    res_arr.append(temp)
-                res_arr.append(ref_dict[i])
-                temp = ''
-            else:    
-                temp += i
+    controls = {
+        "\a": "a",
+        "\b": "b",
+        "\f": "f",
+        "\n": "n",
+        "\r": "r",
+        "\t": "t",
+        "\v": "v",
+    }
+    result: list[str] = []
+    current = ""
+    for character in value:
+        if character == "\\":
+            if current:
+                result.append(current)
+            current = ""
+        elif character in controls:
+            if current:
+                result.append(current)
+            result.append(controls[character])
+            current = ""
         else:
-            if not temp == '':
-                res_arr.append(temp)
-            temp = ''
-    res_arr.append(temp)
-    return res_arr
+            current += character
+    result.append(current)
+    return result
 
 
-def _remove_planet(self, name):
-    """
-    Remove the trailing b, c, d, etc in the stellar name, no sure if it is
-    going to be necessary
-    
-    Parameters
-    ----------
-    name: str
-        Name of the star+planet
-        
-    Returns
-    -------
-    name: str
-        Name  of the star
-    """
-    planets = 'bcdefghijB'
-    for planet in planets:
-        if name.endswith(' %s' % planet):
-            return name[:-2]
-    #Some exoplanets have .01 or .02 in the name 
-    if name.endswith('.01') or name.endswith('.02') or name.endswith('.2'):
-        return name[:-3]
+def remove_planet(name: str) -> str:
+    """Remove a conventional planet suffix from a host-star name."""
+    for suffix in (" b", " c", " d", " e", " f", " g", " h", " i", " j", " B"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    for suffix in (".01", ".02", ".2"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
     return name
 
 
-def HMS2deg(ra='', dec=''):
-    """
-    To convert hours, minutes and seconds into decimal degrees
-    Taken from: http://www.bdnyc.org/2012/10/decimal-deg-to-hms/
-    
-    Parameters
-    ----------
-    ra: str
-        Right Ascension in hours, minutes, seconds
-    dec: str
-        Declination in hours, minutes, seconds
-    
-    Returns
-    -------
-    RA: str
-        Right Ascencion in degrees
-    DEC: str
-        Declination in degrees
-    """
-    RA, DEC, rs, ds = '', '', 1, 1
-    if dec:
-        D, M, S = [float(i) for i in dec.split()]
-        if str(D)[0] == '-':
-            ds, D = -1, abs(D)
-        deg = D + (M/60) + (S/3600)
-        DEC = '{0}'.format(deg*ds)
-    if ra:
-        H, M, S = [float(i) for i in ra.split()]
-        if str(H)[0] == '-':
-            rs, H = -1, abs(H)
-        deg = (H*15) + (M/4) + (S/240)
-        RA = '{0}'.format(deg*rs)
+def hms_to_degrees(ra: str | None = None, dec: str | None = None):
+    """Convert sexagesimal right ascension and/or declination to degrees."""
+    if not ra and not dec:
+        return ""
     if ra and dec:
-        return (RA, DEC)
-    else:
-        return RA or DEC
+        coordinate = SkyCoord(ra, dec, unit=(u.hourangle, u.deg))
+        return str(coordinate.ra.deg), str(coordinate.dec.deg)
+    if ra:
+        return str(Angle(ra, unit=u.hourangle).degree)
+    return str(Angle(dec, unit=u.deg).degree)
+
+
+def read_target_file(path: str | Path, header: int = 0, column: int = 0) -> list[str]:
+    """Read one whitespace- or tab-delimited target-name column."""
+    if header < 0 or column < 0:
+        raise ValueError("header and column must be non-negative")
+    targets: list[str] = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines()[header:]:
+        fields = line.split("\t") if "\t" in line else line.split()
+        if not fields:
+            continue
+        if column >= len(fields):
+            raise ValueError(f"line does not contain column {column}: {line!r}")
+        targets.append(fields[column].strip())
+    return targets
+
+
+HMS2deg = hms_to_degrees
+
+
+def _remove_planet(_self, name: str) -> str:
+    """Compatibility wrapper for the historical two-argument helper."""
+    return remove_planet(name)

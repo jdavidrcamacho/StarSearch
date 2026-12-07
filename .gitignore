@@ -70,6 +70,7 @@ instance/
 
 # Sphinx documentation
 docs/_build/
+public/
 
 # PyBuilder
 target/
@@ -104,6 +105,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
+poetry.toml
 env/
 venv/
 ENV/
