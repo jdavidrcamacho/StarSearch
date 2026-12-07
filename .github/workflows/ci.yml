@@ -1,0 +1,66 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+env:
+  POETRY_VIRTUALENVS_IN_PROJECT: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Install Poetry
+        run: python -m pip install poetry==2.4.1
+      - name: Install dependencies
+        run: poetry install --no-interaction
+      - name: Check formatting
+        run: poetry run ruff format --check starsearch tests examples docs/conf.py
+      - name: Lint
+        run: poetry run ruff check starsearch tests examples docs/conf.py
+      - name: Check types
+        run: poetry run mypy starsearch tests
+      - name: Check docstrings
+        run: poetry run pydocstyle --select=D100,D104 starsearch
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install Poetry
+        run: python -m pip install poetry==2.4.1
+      - name: Install dependencies
+        run: poetry install --no-interaction
+      - name: Run tests
+        run: poetry run pytest --cov=starsearch --cov-report=term-missing --cov-report=xml
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Install Poetry
+        run: python -m pip install poetry==2.4.1
+      - name: Install dependencies
+        run: poetry install --no-interaction
+      - name: Check lock and build package
+        run: |
+          poetry check --lock
+          poetry build
+      - name: Check distributions
+        run: poetry run twine check dist/*
