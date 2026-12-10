@@ -1,0 +1,92 @@
+name: Publish StarSearch 2.0.0
+
+on:
+  push:
+    tags: [v2.0.0]
+  schedule:
+    - cron: '0 0 11 12 *'
+      timezone: Europe/Lisbon
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      POETRY_VIRTUALENVS_IN_PROJECT: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install poetry==2.4.1
+          poetry install --no-interaction
+      - name: Check and build distributions
+        run: |
+          test "$(poetry version --short)" = "2.0.0"
+          make check-static run-tests
+          poetry check --lock
+          poetry build
+          poetry run twine check --strict dist/*
+      - name: Smoke-test the installed wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/starsearch-smoke"
+          smoke_python="$RUNNER_TEMP/starsearch-smoke/bin/python"
+          "$smoke_python" -m pip install dist/*.whl
+          "$smoke_python" -m pip check
+          "$smoke_python" -I -c 'import starsearch; assert starsearch.__version__ == "2.0.0"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starsearch-2.0.0-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Find the successful build for v2.0.0
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: Europe/Lisbon
+        run: |
+          test "$(date +%F)" = '2026-12-11'
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v2.0.0" --jq .sha)
+          run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/runs" \
+            -f event=push -f head_sha="$sha" -f status=success \
+            --jq '.workflow_runs[0].id // empty')
+          test -n "$run_id"
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: starsearch-2.0.0-distributions
+          path: dist/
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.run-id }}
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.0 --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "StarSearch v2.0.0" --generate-notes --latest
